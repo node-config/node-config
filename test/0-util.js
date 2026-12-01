@@ -372,6 +372,14 @@ describe('Tests for util functions', function () {
       assert.strictEqual(copy.elem6.date.constructor.name, 'Date');
       assert.strictEqual(copy.elem6.regexp.toString(), '/test/i');
     });
+
+    it('Does not copy a __proto__ key onto the prototype of the copy', function () {
+      var copy = util.cloneDeep(JSON.parse('{"elem1": "val1", "__proto__": {"injected": "yes"}}'));
+
+      assert.strictEqual(Object.getPrototypeOf(copy), Object.prototype);
+      assert.strictEqual(copy.injected, undefined);
+      assert.deepEqual(copy, {elem1: "val1"});
+    });
   });
 
   describe('Util.extendDeep()', function() {
@@ -457,6 +465,33 @@ describe('Tests for util functions', function () {
 
       var result = util.extendDeep({}, orig, {baz: undefined});
       assert.strictEqual(Object.keys(result).length, 3);
+    });
+
+    it('Does not modify Object.prototype through a __proto__ key', function () {
+      var extWith = JSON.parse('{"elem1": "val1", "__proto__": {"polluted": "yes"}}');
+
+      try {
+        var result = util.extendDeep({}, extWith);
+
+        assert.strictEqual(({}).polluted, undefined);
+        assert.deepEqual(result, {elem1: "val1"});
+      } finally {
+        delete Object.prototype.polluted;
+      }
+    });
+
+    it('Does not modify Object.prototype through a nested __proto__ key', function () {
+      var orig = {elem1: {sub1: "val1"}};
+      var extWith = JSON.parse('{"elem1": {"__proto__": {"polluted": "yes"}}}');
+
+      try {
+        var result = util.extendDeep(orig, extWith);
+
+        assert.strictEqual(({}).polluted, undefined);
+        assert.deepEqual(result, {elem1: {sub1: "val1"}});
+      } finally {
+        delete Object.prototype.polluted;
+      }
     });
 
     describe('arrays', function () {
