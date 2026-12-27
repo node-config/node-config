@@ -201,6 +201,26 @@ describe('config.get diagnostics', () => {
     assert.throws(() => config.get('db.host'), /replaced/);
   });
 
+  it('recognizes aliases created at runtime and follows a relocated object', async (t) => {
+    const config = await fixture(t, {
+      services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
+    }, 'module.exports = { services: { a: { active: true } } };',
+    { ALLOW_CONFIG_MUTATIONS: 'true' });
+    const sub = config.services.a;
+    expectMissing(sub, 'host', 'A_HOST');
+    config.services.b = sub;
+    expectMissing(config.services.b, 'host', undefined);
+    expectMissing(config, 'services.b.host', 'B_HOST');
+    delete config.services.a;
+    expectMissing(sub, 'host', 'B_HOST');
+    config.other = { nested: sub };
+    expectMissing(sub, 'host', undefined);
+    config.other = [sub];
+    expectMissing(config.other[0], 'host', undefined);
+    delete config.other;
+    expectMissing(sub, 'host', 'B_HOST');
+  });
+
   it('keeps mutable aliases shared and only suggests a name for unambiguous paths', async (t) => {
     const config = await fixture(t, {
       services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
