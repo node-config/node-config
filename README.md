@@ -95,8 +95,24 @@ if (config.has('optionalFeature.detail')) {
 }
 ```
 
-`config.get()` will throw an exception for undefined keys to help catch typos and missing values.
+`config.get()` throws a `ConfigError` for undefined keys to help catch typos and missing values.
 Use `config.has()` to test if a configuration value is defined.
+
+If the missing key has a `custom-environment-variables` mapping, you can read
+the variable name from `error.environmentVariable`. The default error message
+stays the same. An optional override can be unset when another source supplies the value.
+
+```js
+const { ConfigError } = require('config/lib/util.js');
+try {
+  config.get('Customer.dbConfig.username');
+} catch (error) {
+  if (error instanceof ConfigError && error.environmentVariable) {
+    console.error(`Check the ${error.environmentVariable} environment variable`);
+  }
+  throw error;
+}
+```
 
 **Start your app server:**
 

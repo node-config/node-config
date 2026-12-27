@@ -1,0 +1,92 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConfigError } from '../lib/util.js';
+import { requireUncached } from './_utils/requireUncached.mjs';
+
+async function fixture(t, mappings) {
+  const dir = mkdtempSync(join(tmpdir(), 'config-error-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  process.env = { NODE_CONFIG_DIR: dir, TEST_PORT: '', TEST_OVERRIDE: 'custom' };
+  writeFileSync(join(dir, 'default.json'), JSON.stringify({
+    db: { fallback: 'localhost' },
+    cache: { active: true }
+  }));
+  writeFileSync(join(dir, 'custom-environment-variables.json'), JSON.stringify(mappings));
+  return requireUncached('lib/config.mjs');
+}
+
+function expectMissing(config, key, variable) {
+  assert.equal(config.has(key), false);
+  assert.throws(() => config.get(key), (error) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.name, 'ConfigError');
+    assert.ok(error instanceof ConfigError);
+    assert.equal(error.message, `Configuration property "${key}" is not defined`);
+    assert.equal(error.environmentVariable, variable);
+    assert.equal(Object.keys(error).includes('environmentVariable'), false);
+    return true;
+  });
+}
+
+describe('config.get diagnostics', () => {
+  const original = process.env;
+  afterEach(() => { process.env = original; });
+
+  it('identifies plain and formatted mappings without requiring optional overrides', async (t) => {
+    const config = await fixture(t, {
+      db: {
+        host: 'TEST_HOST',
+        port: { __name: 'TEST_PORT', __format: 'number' },
+        fallback: 'TEST_FALLBACK',
+        override: 'TEST_OVERRIDE'
+      }
+    });
+    assert.equal(config.get('db.fallback'), 'localhost');
+    assert.equal(config.get('db.override'), 'custom');
+    expectMissing(config, 'db.host', 'TEST_HOST');
+    expectMissing(config, 'db.port', 'TEST_PORT');
+    expectMissing(config, 'db.typo', undefined);
+    expectMissing(config, 'db.port.__format', undefined);
+    expectMissing(config, ['db', 'port'], 'TEST_PORT');
+    assert.deepEqual(Object.keys(config.db).sort(), ['fallback', 'override']);
+  });
+
+  it('resolves the mapping from the calling sub-object after freezing', async (t) => {
+    const config = await fixture(t, {
+      host: 'ROOT_HOST',
+      db: { host: 'DB_HOST' },
+      cache: { host: 'CACHE_HOST' }
+    });
+    const db = config.get('db');
+    expectMissing(config, 'host', 'ROOT_HOST');
+    expectMissing(db, 'host', 'DB_HOST');
+    expectMissing(config.cache, 'host', 'CACHE_HOST');
+  });
+
+  it('keeps names local to a load and its module defaults', async (t) => {
+    const config = await fixture(t, {
+      db: { host: 'DB_HOST' },
+      plugin: { storage: { host: 'PLUGIN_HOST' } }
+    });
+    const copy = config.util.withModuleDefaults('plugin.storage', { active: true });
+    const other = await fixture(t, { db: { host: 'OTHER_HOST' } });
+
+    expectMissing(other, 'db.host', 'OTHER_HOST');
+    expectMissing(config, 'db.host', 'DB_HOST');
+    expectMissing(copy, 'db.host', 'DB_HOST');
+    expectMissing(copy.plugin.storage, 'host', 'PLUGIN_HOST');
+    assert.equal(config.has('plugin.storage'), false);
+  });
+
+  it('keeps literal dots in keys distinct from nested paths', async (t) => {
+    const config = await fixture(t, {
+      'db.host': 'LITERAL_HOST',
+      db: { host: 'NESTED_HOST' }
+    });
+    expectMissing(config, ['db.host'], 'LITERAL_HOST');
+    expectMissing(config, 'db.host', 'NESTED_HOST');
+  });
+});
