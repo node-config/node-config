@@ -101,6 +101,9 @@ Use `config.has()` to test if a configuration value is defined.
 If the missing key has a `custom-environment-variables` mapping, you can read
 the variable name from `error.environmentVariable`. The default error message
 stays the same. An optional override can be unset when another source supplies the value.
+If a JavaScript config shares an object across multiple keys, prefer a full path
+such as `config.get('services.b.host')`. A relative lookup on a shared reference
+omits the variable name when the path is ambiguous.
 
 ```js
 const { ConfigError } = require('config/lib/util.js');

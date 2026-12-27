@@ -6,14 +6,18 @@ import { join } from 'node:path';
 import { ConfigError } from '../lib/util.js';
 import { requireUncached } from './_utils/requireUncached.mjs';
 
-async function fixture(t, mappings) {
+async function fixture(t, mappings, source, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'config-error-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  process.env = { NODE_CONFIG_DIR: dir, TEST_PORT: '', TEST_OVERRIDE: 'custom' };
-  writeFileSync(join(dir, 'default.json'), JSON.stringify({
-    db: { fallback: 'localhost' },
-    cache: { active: true }
-  }));
+  process.env = { NODE_CONFIG_DIR: dir, TEST_PORT: '', TEST_OVERRIDE: 'custom', ...env };
+  if (source) {
+    writeFileSync(join(dir, 'default.js'), source);
+  } else {
+    writeFileSync(join(dir, 'default.json'), JSON.stringify({
+      db: { fallback: 'localhost' },
+      cache: { active: true }
+    }));
+  }
   writeFileSync(join(dir, 'custom-environment-variables.json'), JSON.stringify(mappings));
   return requireUncached('lib/config.mjs');
 }
@@ -88,5 +92,43 @@ describe('config.get diagnostics', () => {
     });
     expectMissing(config, ['db.host'], 'LITERAL_HOST');
     expectMissing(config, 'db.host', 'NESTED_HOST');
+  });
+
+  it('still loads sibling mappings when a formatted override is absent or empty', async (t) => {
+    const config = await fixture(t, {
+      service: { __name: 'OPTIONAL', __format: 'json', host: 'TEST_OVERRIDE', port: 'PORT' },
+      cache: { __name: 'TEST_PORT', __format: 'json', nested: { host: 'TEST_OVERRIDE' } },
+      db: { __name: 'TEST_JSON', __format: 'json', host: 'TEST_OVERRIDE' }
+    }, undefined, { TEST_JSON: '"from JSON"', json: 'not a variable' });
+    assert.equal(config.get('service.host'), 'custom');
+    assert.equal(config.get('cache.nested.host'), 'custom');
+    assert.equal(config.get('db'), 'from JSON');
+    expectMissing(config.service, 'port', 'PORT');
+    expectMissing(config, 'service.__name', undefined);
+    expectMissing(config, 'service.__format', undefined);
+  });
+
+  it('distinguishes aliases of a shared object in a JavaScript config', async (t) => {
+    const config = await fixture(t, {
+      services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
+    }, 'const shared = { active: true }; module.exports = { services: { a: shared, b: shared } };');
+    const shared = config.services.b;
+    assert.equal(shared, config.services.a);
+    expectMissing(shared, 'host', undefined);
+    expectMissing(config.services.a, 'host', 'A_HOST');
+    expectMissing(config.services.b, 'host', 'B_HOST');
+    expectMissing(config, 'services.b.host', 'B_HOST');
+  });
+
+  it('keeps mutable aliases shared and only suggests a name for unambiguous paths', async (t) => {
+    const config = await fixture(t, {
+      services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
+    }, 'const shared = { active: true }; module.exports = { services: { a: shared, b: shared } };',
+    { ALLOW_CONFIG_MUTATIONS: 'true' });
+    expectMissing(config, 'services.a.host', 'A_HOST');
+    expectMissing(config, 'services.b.host', 'B_HOST');
+    expectMissing(config.services.b, 'host', undefined);
+    config.services.b.active = false;
+    assert.equal(config.services.a.active, false);
   });
 });
