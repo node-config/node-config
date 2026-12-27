@@ -201,6 +201,49 @@ describe('config.get diagnostics', () => {
     assert.throws(() => config.get('db.host'), /replaced/);
   });
 
+  it('distinguishes unrelated cycles from additional paths through a cycle', async (t) => {
+    const config = await fixture(t, { db: { host: 'DB_HOST' } },
+      'module.exports = { db: { active: true } };', { ALLOW_CONFIG_MUTATIONS: 'true' });
+    config.other = {};
+    config.other.self = config.other;
+    expectMissing(config.db, 'host', 'DB_HOST');
+    config.other.db = config.db;
+    expectMissing(config.db, 'host', undefined);
+    delete config.other.db;
+    expectMissing(config.db, 'host', 'DB_HOST');
+  });
+
+  it('checks mutable children even when their parent is frozen', async (t) => {
+    const config = await fixture(t, { db: { host: 'DB_HOST' } },
+      'module.exports = { db: { active: true } };', { ALLOW_CONFIG_MUTATIONS: 'true' });
+    const links = [];
+    config.other = Object.freeze({ links });
+    expectMissing(config.db, 'host', 'DB_HOST');
+    links.push(config.db);
+    expectMissing(config.db, 'host', undefined);
+    links.pop();
+    expectMissing(config.db, 'host', 'DB_HOST');
+  });
+
+  it('reuses fixed keys but rechecks replaceable and hidden properties', async (t) => {
+    const config = await fixture(t, { db: { host: 'DB_HOST' } },
+      'module.exports = { db: { active: true } };', { ALLOW_CONFIG_MUTATIONS: 'true' });
+    const other = { value: 0 };
+    Object.defineProperty(other, 'hidden', { configurable: true, value: config.db });
+    let scans = 0;
+    config.other = new Proxy(Object.preventExtensions(other), {
+      ownKeys(target) { scans++; return Reflect.ownKeys(target); }
+    });
+    expectMissing(config.db, 'host', 'DB_HOST');
+    other.value = config.db;
+    expectMissing(config.db, 'host', undefined);
+    other.value = 0;
+    expectMissing(config.db, 'host', 'DB_HOST');
+    Object.defineProperty(other, 'hidden', { enumerable: true });
+    expectMissing(config.db, 'host', undefined);
+    assert.equal(scans, 1);
+  });
+
   it('recognizes aliases created at runtime and follows a relocated object', async (t) => {
     const config = await fixture(t, {
       services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
