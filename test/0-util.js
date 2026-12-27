@@ -290,6 +290,18 @@ describe('Tests for util functions', function () {
 
       assert.strictEqual(util.equalsDeep(orig, copy), false);
     });
+
+    it('does not overflow the stack on circular structures', function () {
+      const a = {x: 1};
+      a.self = a;
+      const b = {x: 1};
+      b.self = b;
+      assert.strictEqual(util.equalsDeep(a, b), true);
+    });
+
+    it('returns a boolean when the depth limit is exceeded', function () {
+      assert.strictEqual(util.equalsDeep({a: 1}, {a: 1}, -1), true);
+    });
   });
 
   describe('Util.cloneDeep()', function() {
