@@ -315,6 +315,14 @@ describe('Tests for util functions', function () {
       assert.strictEqual(util.equalsDeep(nest(1), nest(1)), true);
     });
 
+    it('recompares a shared pair first reached near the depth cutoff', function () {
+      const shared1 = {a: {b: 1}};
+      const shared2 = {a: {b: 2}};
+      const root1 = {deep: {deep: {s: shared1}}, s: shared1};
+      const root2 = {deep: {deep: {s: shared2}}, s: shared2};
+      assert.strictEqual(util.equalsDeep(root1, root2, 3), false);
+    });
+
     it('does not blow up on multiply self-referential objects', function () {
       const a = {v: 1};
       a.p = a; a.q = a; a.r = a;
