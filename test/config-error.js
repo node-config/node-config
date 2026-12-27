@@ -120,6 +120,56 @@ describe('config.get diagnostics', () => {
     expectMissing(config, 'services.b.host', 'B_HOST');
   });
 
+  it('keeps the mapping for a reference captured before the first get', async (t) => {
+    const config = await fixture(t, { db: { host: 'DB_HOST' } });
+    const db = config.db;
+    assert.equal(config.get('db.fallback'), 'localhost');
+    assert.notEqual(db, config.db);
+    expectMissing(db, 'host', 'DB_HOST');
+  });
+
+  for (const action of ['delete', 'replace']) {
+    it(`drops stale mappings when mutations ${action} the original location`, async (t) => {
+      const config = await fixture(t, { services: { a: { host: 'A_HOST' } } },
+        'module.exports = { services: { a: { active: true } } };',
+        { ALLOW_CONFIG_MUTATIONS: 'true' });
+      const sub = config.services.a;
+      expectMissing(sub, 'host', 'A_HOST');
+      config.services.b = sub;
+      if (action === 'delete') delete config.services.a;
+      else config.services.a = { active: false };
+      expectMissing(config, 'services.b.host', undefined);
+      expectMissing(sub, 'host', undefined);
+    });
+  }
+
+  it('handles repeated sharing without guessing a path for a nested leaf', async (t) => {
+    const path = ['tree', ...Array(13).fill('a')];
+    const mappings = path.reduceRight((child, key) => ({ [key]: child }), { host: 'TREE_HOST' });
+    const config = await fixture(t, mappings, `
+      let child = { active: true };
+      for (let i = 0; i < 13; i++) child = { a: child, b: child };
+      module.exports = { tree: child };
+    `, { ALLOW_CONFIG_MUTATIONS: 'true' });
+    assert.equal(config.tree.a, config.tree.b);
+    expectMissing(config, path.concat('host'), 'TREE_HOST');
+    expectMissing(config.get(path), 'host', undefined);
+  });
+
+  it('checks live aliases of a parent when looking up a nested path', async (t) => {
+    const config = await fixture(t, {
+      services: { a: { db: { host: 'A_HOST' } }, b: { db: { host: 'B_HOST' } } }
+    }, 'const parent = { db: { active: true } }; module.exports = { services: { a: parent, b: parent } };',
+    { ALLOW_CONFIG_MUTATIONS: 'true' });
+    assert.equal(config.services.a, config.services.b);
+    const db = config.services.b.db;
+    expectMissing(db, 'host', undefined);
+    delete config.services.a;
+    expectMissing(db, 'host', 'B_HOST');
+    delete config.services.b;
+    expectMissing(db, 'host', undefined);
+  });
+
   it('keeps mutable aliases shared and only suggests a name for unambiguous paths', async (t) => {
     const config = await fixture(t, {
       services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
