@@ -302,6 +302,29 @@ describe('Tests for util functions', function () {
     it('returns a boolean when the depth limit is exceeded', function () {
       assert.strictEqual(util.equalsDeep({a: 1}, {a: 1}, -1), true);
     });
+
+    it('compares leaves beyond the old default depth', function () {
+      const nest = (leaf) => {
+        let obj = {x: leaf};
+        for (let i = 0; i < 22; i++) {
+          obj = {x: obj};
+        }
+        return obj;
+      };
+      assert.strictEqual(util.equalsDeep(nest(1), nest(2)), false);
+      assert.strictEqual(util.equalsDeep(nest(1), nest(1)), true);
+    });
+
+    it('does not blow up on multiply self-referential objects', function () {
+      const a = {v: 1};
+      a.p = a; a.q = a; a.r = a;
+      const b = {v: 1};
+      b.p = b; b.q = b; b.r = b;
+      const c = {v: 2};
+      c.p = c; c.q = c; c.r = c;
+      assert.strictEqual(util.equalsDeep(a, b), true);
+      assert.strictEqual(util.equalsDeep(a, c), false);
+    });
   });
 
   describe('Util.cloneDeep()', function() {
