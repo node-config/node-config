@@ -170,6 +170,37 @@ describe('config.get diagnostics', () => {
     expectMissing(db, 'host', undefined);
   });
 
+  it('ignores a detached branch even if it still points to the same child', async (t) => {
+    const config = await fixture(t, {
+      services: { a: { db: { host: 'A_HOST' } }, b: { db: { host: 'B_HOST' } } }
+    }, `const db = { active: true };
+      module.exports = { services: { a: { db }, b: { db } } };`,
+    { ALLOW_CONFIG_MUTATIONS: 'true' });
+    const a = config.services.a;
+    const db = config.services.b.db;
+    assert.equal(a.db, db);
+    expectMissing(db, 'host', undefined);
+    delete config.services.a;
+    expectMissing(db, 'host', 'B_HOST');
+    assert.equal(a.db, db);
+    delete config.services.b;
+    expectMissing(db, 'host', undefined);
+  });
+
+  it('does not invoke a replacement getter to diagnose a missing key', async (t) => {
+    const config = await fixture(t, { db: { host: 'DB_HOST' } }, undefined,
+      { ALLOW_CONFIG_MUTATIONS: 'true' });
+    const db = config.db;
+    let calls = 0;
+    Object.defineProperty(config, 'db', { get() {
+      calls++;
+      throw new Error('replaced');
+    } });
+    expectMissing(db, 'host', undefined);
+    assert.equal(calls, 0);
+    assert.throws(() => config.get('db.host'), /replaced/);
+  });
+
   it('keeps mutable aliases shared and only suggests a name for unambiguous paths', async (t) => {
     const config = await fixture(t, {
       services: { a: { host: 'A_HOST' }, b: { host: 'B_HOST' } }
