@@ -290,6 +290,61 @@ describe('Tests for util functions', function () {
 
       assert.strictEqual(util.equalsDeep(orig, copy), false);
     });
+
+    it('does not overflow the stack on circular structures', function () {
+      const a = {x: 1};
+      a.self = a;
+      const b = {x: 1};
+      b.self = b;
+      assert.strictEqual(util.equalsDeep(a, b), true);
+    });
+
+    it('returns a boolean when the depth limit is exceeded', function () {
+      assert.strictEqual(util.equalsDeep({a: 1}, {a: 1}, -1), true);
+    });
+
+    it('compares leaves beyond the old default depth', function () {
+      const nest = (leaf) => {
+        let obj = {x: leaf};
+        for (let i = 0; i < 22; i++) {
+          obj = {x: obj};
+        }
+        return obj;
+      };
+      assert.strictEqual(util.equalsDeep(nest(1), nest(2)), false);
+      assert.strictEqual(util.equalsDeep(nest(1), nest(1)), true);
+    });
+
+    it('recompares a shared pair first reached near the depth cutoff', function () {
+      const shared1 = {a: {b: 1}};
+      const shared2 = {a: {b: 2}};
+      const root1 = {deep: {deep: {s: shared1}}, s: shared1};
+      const root2 = {deep: {deep: {s: shared2}}, s: shared2};
+      assert.strictEqual(util.equalsDeep(root1, root2, 3), false);
+    });
+
+    it('compares deeply nested acyclic objects without overflowing', function () {
+      const nest = (leaf) => {
+        let obj = {x: leaf};
+        for (let i = 0; i < 100000; i++) {
+          obj = {x: obj};
+        }
+        return obj;
+      };
+      assert.strictEqual(util.equalsDeep(nest(1), nest(1)), true);
+      assert.strictEqual(util.equalsDeep(nest(1), nest(2)), false);
+    });
+
+    it('does not blow up on multiply self-referential objects', function () {
+      const a = {v: 1};
+      a.p = a; a.q = a; a.r = a;
+      const b = {v: 1};
+      b.p = b; b.q = b; b.r = b;
+      const c = {v: 2};
+      c.p = c; c.q = c; c.r = c;
+      assert.strictEqual(util.equalsDeep(a, b), true);
+      assert.strictEqual(util.equalsDeep(a, c), false);
+    });
   });
 
   describe('Util.cloneDeep()', function() {
