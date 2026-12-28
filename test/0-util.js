@@ -323,6 +323,18 @@ describe('Tests for util functions', function () {
       assert.strictEqual(util.equalsDeep(root1, root2, 3), false);
     });
 
+    it('compares deeply nested acyclic objects without overflowing', function () {
+      const nest = (leaf) => {
+        let obj = {x: leaf};
+        for (let i = 0; i < 100000; i++) {
+          obj = {x: obj};
+        }
+        return obj;
+      };
+      assert.strictEqual(util.equalsDeep(nest(1), nest(1)), true);
+      assert.strictEqual(util.equalsDeep(nest(1), nest(2)), false);
+    });
+
     it('does not blow up on multiply self-referential objects', function () {
       const a = {v: 1};
       a.p = a; a.q = a; a.r = a;
