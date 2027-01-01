@@ -332,6 +332,24 @@ describe('Tests for util functions', function () {
       assert.ok(Array.isArray(util.cloneDeep(["a", "b", 3])));
     });
 
+    it('Preserves shared and circular references within the copy', function () {
+      const shared = {};
+      const source = {first: shared, second: shared};
+      source.self = source;
+
+      const copy = util.cloneDeep(source);
+      assert.notStrictEqual(copy, source);
+      assert.notStrictEqual(copy.first, shared);
+      assert.strictEqual(copy.first, copy.second);
+      assert.strictEqual(copy.self, copy);
+    });
+
+    it('Copies shared objects separately when circular is false', function () {
+      const shared = {};
+      const copy = util.cloneDeep([shared, shared], undefined, false);
+      assert.notStrictEqual(copy[0], copy[1]);
+    });
+
     it('Arrays should be copied by value, not by reference', function () {
       var copy = util.cloneDeep(orig);
       assert.deepEqual(copy, orig);
